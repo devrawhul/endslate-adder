@@ -38,7 +38,8 @@ alpha) and a self-hosted ffmpeg.wasm engine (`docs/vendor/`).
 
 1. **Video folder or file** — paste a path, drag & drop a video or whole
    folder onto the card, or use Browse / Upload folder. Uploaded folders are
-   copied into `uploads/` next to the app.
+   copied into `uploads/` next to the app. When a folder has several videos,
+   tick the ones you want to process — **Select all** toggles them all.
 2. **Endslate** — the built-in **Lenskart endslate** (`Assets/lenskart - end slate.mov`)
    is selected automatically, so you can skip this step. If the file is
    missing, click **Use default** to download it from the public release.

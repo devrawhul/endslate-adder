@@ -207,6 +207,11 @@ def run_job(job):
     try:
         src = job["src"]
         videos = find_videos(src)
+        if job.get("selected"):
+            keep = set(job["selected"])
+            videos = [v for v in videos
+                      if (os.path.relpath(v, src) if os.path.isdir(src)
+                          else os.path.basename(v)) in keep]
         job["total"] = len(videos)
         job["files"] = [{"name": os.path.relpath(v, src) if os.path.isdir(src)
                          else os.path.basename(v), "status": "queued"}
@@ -350,6 +355,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:640px){.grid2{grid-template-columns:1fr}}
 .hint{font-size:12px;color:var(--muted);margin-top:7px}
+.vrow{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line);font-size:13px;text-transform:none;letter-spacing:0;color:var(--text);margin:0;cursor:pointer}
+.vrow input{width:16px;height:16px;flex-shrink:0}
+.vrow .sz{margin-left:auto;color:var(--muted);font-size:12px}
 #srcCard{transition:border-color .15s,background .15s}
 #srcCard.drag{border-color:var(--accent);background:#12233f}
 code{background:#0f1218;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:12px}
@@ -365,6 +373,15 @@ code{background:#0f1218;border:1px solid var(--line);padding:1px 6px;border-radi
     <label class="btn" style="margin:0">Upload folder…<input id="upFolder" type="file" webkitdirectory directory multiple style="display:none"></label>
   </div>
   <div class="hint" id="scanHint">Drag &amp; drop a video or folder anywhere on this card, or use a path / upload a folder.</div>
+</div>
+
+<div class="card hidden" id="pickVideosCard">
+  <div class="row" style="justify-content:space-between">
+    <label style="margin:0">Videos to process</label>
+    <label class="toggle" style="margin:0;text-transform:none;font-size:13px;letter-spacing:0;color:var(--text)"><input type="checkbox" id="selAll" checked> Select all</label>
+  </div>
+  <div id="videoList" style="margin-top:10px;max-height:240px;overflow:auto"></div>
+  <div class="hint" id="selHint"></div>
 </div>
 
 <div class="card">
@@ -487,11 +504,49 @@ async function browse(id, type){
   if (r.path) { $(id).value = r.path; if (id==='src') scan(); }
   else if (r.error && r.error !== 'cancelled') alert(r.error);
 }
+let scanFiles = [];
+$('src').addEventListener('input', () => {
+  scanFiles = [];
+  $('pickVideosCard').classList.add('hidden');
+});
 async function scan(){
   $('scanOut').textContent = 'Scanning…';
   const r = await api('/api/scan', {dir: val('src')});
   $('scanOut').textContent = r.count != null
     ? `${r.count} videos · ${fmt(r.bytes)}` : (r.error || 'No videos found');
+  scanFiles = r.files || [];
+  renderVideoList();
+}
+function renderVideoList(){
+  const box = $('videoList');
+  box.innerHTML = '';
+  $('pickVideosCard').classList.toggle('hidden', scanFiles.length < 2);
+  if (scanFiles.length < 2) return;
+  scanFiles.forEach((f, i) => {
+    const row = document.createElement('label');
+    row.className = 'vrow';
+    row.innerHTML = `<input type="checkbox" checked data-i="${i}"><span class="nm"></span><span class="sz">${fmt(f.size)}</span>`;
+    row.querySelector('.nm').textContent = f.name;
+    row.querySelector('input').addEventListener('change', updateSelAll);
+    box.appendChild(row);
+  });
+  $('selAll').checked = true;
+  updateSelAll();
+}
+function updateSelAll(){
+  const boxes = Array.from(document.querySelectorAll('#videoList input'));
+  const n = boxes.filter(b => b.checked).length;
+  $('selAll').checked = n === boxes.length;
+  $('selAll').indeterminate = n > 0 && n < boxes.length;
+  $('selHint').textContent = `${n} of ${boxes.length} videos selected`;
+}
+$('selAll').addEventListener('change', e => {
+  document.querySelectorAll('#videoList input').forEach(b => { b.checked = e.target.checked; });
+  updateSelAll();
+});
+function selectedFiles(){
+  return Array.from(document.querySelectorAll('#videoList input:checked'))
+    .map(b => scanFiles[+b.dataset.i].name);
 }
 async function uploadFile(file, rel){
   const r = await fetch('/api/upload?rel=' + encodeURIComponent(rel), {method:'POST', headers:{'X-Rel-Path':rel}, body:file});
@@ -577,6 +632,10 @@ async function startJob(){
     bgm_dir: $('bgmOn').checked ? val('bgmDir') : '',
     bgm_volume: parseFloat($('bgmVol').value)};
   if (!body.src) return alert('Choose a video folder first.');
+  if (scanFiles.length > 1) {
+    body.files = selectedFiles();
+    if (!body.files.length) return alert('Select at least one video to process.');
+  }
   if (!body.endslate && defaults && defaults.endslate) body.endslate = defaults.endslate;
   if (!body.endslate) return alert('No endslate selected — click "Use default" to get the built-in one.');
   if (body.bgm_dir === '') body.bgm_dir = null;
@@ -707,8 +766,14 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(src):
                 return self._json({"error": "Path not found"})
             vids = find_videos(src)
-            return self._json({"count": len(vids),
-                               "bytes": sum(os.path.getsize(v) for v in vids)})
+            rel = (lambda v: os.path.relpath(v, src)) if os.path.isdir(src) \
+                else (lambda v: os.path.basename(v))
+            return self._json({
+                "count": len(vids),
+                "bytes": sum(os.path.getsize(v) for v in vids),
+                "files": [{"name": rel(v), "size": os.path.getsize(v)}
+                          for v in vids],
+            })
         if parsed.path == "/api/fetch-endslate":
             if os.path.isfile(DEFAULT_ENDSLATE):
                 return self._json({"path": DEFAULT_ENDSLATE})
@@ -735,6 +800,7 @@ class Handler(BaseHTTPRequestHandler):
             job = {
                 "id": job_id, "src": src, "endslate": ends, "out": out,
                 "bgm_dir": bgm_dir,
+                "selected": body.get("files") or [],
                 "bgm_volume": float(body.get("bgm_volume") if body.get("bgm_volume") is not None else 1.0),
                 "overlap": float(body.get("overlap") or 1.2),
                 "mode": body.get("mode") or "size",
