@@ -36,10 +36,26 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:22px;line-height:1.7}
 .foot a{color:var(--accent)}
 .badge{display:inline-block;background:#12233f;color:#8db3ff;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:600;margin-bottom:12px}
-.filebtn{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;background:#0f1218;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:11px 12px;font-size:14px;margin-bottom:8px;cursor:pointer}
-.filebtn:active{border-color:var(--accent)}
-.filebtn .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.filebtn .s{color:var(--muted);font-size:12px;flex-shrink:0}
+.selbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.selbar label{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
+.selbar input{width:18px;height:18px}
+.vrow{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer;margin:0}
+.vrow input{width:18px;height:18px;flex-shrink:0}
+.vrow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vrow .s{margin-left:auto;color:var(--muted);font-size:12px;flex-shrink:0}
+.ov{margin:16px 0 4px}
+.ov label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.ov input{width:100%}
+.qrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.qrow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrow .st{margin-left:auto;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;flex-shrink:0}
+.st-queued{background:#232836;color:var(--muted)}
+.st-rendering{background:#1d2b4d;color:#8db3ff}
+.st-done{background:#10362b;color:var(--ok)}
+.st-error{background:#3c1a1a;color:var(--err)}
+.resrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.resrow .n{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.resrow a{flex-shrink:0;margin:0;width:auto;padding:9px 13px;font-size:13px}
 </style>
 </head>
 <body>
@@ -50,9 +66,9 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
   <div class="card" id="pickCard">
     <label class="pick" id="dropZone">
       <span class="icon">🎬</span>
-      <b>Choose a video</b>
-      <span>or drag &amp; drop a video / folder here.<br>Best for short clips and reels.</span>
-      <input id="file" type="file" accept="video/*" style="display:none">
+      <b>Choose videos</b>
+      <span>or drag &amp; drop videos / a folder here.<br>Best for short clips and reels.</span>
+      <input id="file" type="file" accept="video/*" multiple style="display:none">
     </label>
     <button class="btn ghost" id="folderBtn" type="button" style="margin-top:12px">📂 Browse a folder</button>
     <input id="folderInput" type="file" webkitdirectory directory multiple style="display:none">
@@ -61,8 +77,16 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
 
   <div class="card hidden" id="listCard">
     <span class="badge" id="foundBadge"></span>
-    <div class="small" style="margin-bottom:10px">Pick the video you want to use:</div>
+    <div class="selbar">
+      <label><input type="checkbox" id="selAll" checked> Select all</label>
+      <span class="small" id="selCount"></span>
+    </div>
     <div id="fileList"></div>
+    <div class="ov">
+      <label>Endslate starts <b class="ovLabel">1.2s</b> before the end</label>
+      <input class="ovRange" type="range" min="0" max="3" step="0.1" value="1.2">
+    </div>
+    <button class="btn primary" id="goMulti">Add endslate</button>
     <button class="btn ghost" id="listBack">Back</button>
   </div>
 
@@ -70,14 +94,19 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
     <span class="badge">Endslate ready ✓</span>
     <div class="file" id="fileName"></div>
     <div class="small" id="fileInfo" style="margin-top:4px"></div>
+    <div class="ov">
+      <label>Endslate starts <b class="ovLabel">1.2s</b> before the end</label>
+      <input class="ovRange" type="range" min="0" max="3" step="0.1" value="1.2">
+    </div>
     <button class="btn primary" id="goBtn" style="margin-top:16px">Add endslate</button>
-    <button class="btn ghost" id="changeBtn">Choose a different video</button>
+    <button class="btn ghost" id="changeBtn">Choose different videos</button>
   </div>
 
   <div class="card hidden" id="workCard">
     <b id="workTitle">Working…</b>
     <div class="bar"><i id="progBar"></i></div>
     <div class="stage" id="stage">Starting…</div>
+    <div id="queueList"></div>
     <div class="err" id="errBox"></div>
   </div>
 
@@ -88,11 +117,12 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
       <a class="btn primary" id="saveBtn" download="reel-finisher.mp4">Save video</a>
       <button class="btn" id="shareBtn">Share</button>
     </div>
+    <div id="moreResults"></div>
     <button class="btn ghost" id="againBtn">Make another</button>
   </div>
 
   <p class="foot">
-    The endslate is added 1.2 s before the end and holds the final card.<br>
+    The endslate starts before the end and holds the final card.<br>
     Long videos may be slow on phones — a desktop is faster.<br>
     <a href="https://github.com/devrawhul/endslate-adder">Desktop app &amp; source</a>
   </p>
@@ -103,15 +133,18 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
 const $ = id => document.getElementById(id);
 const ENDSLATE_URL = 'endslate.webm';
 const END_DUR = 4.046;          // endslate video-stream duration (s)
-const OVERLAP = 1.2;            // endslate starts this long before the end
+let overlap = 1.2;              // endslate starts this long before the end
 let ffmpeg = null, engineReady = null, endslateData = null;
-let srcFile = null, outUrl = null, logLines = [], collectLogs = false;
+let candidates = [], selected = new Set(), results = [];
+let progressCb = null, logLines = [], collectLogs = false;
 
 function show(id){ ['pickCard','listCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id)); }
 function stage(t){ $('stage').textContent = t; }
 function fail(msg){ $('errBox').textContent = msg; $('workTitle').textContent = 'Something went wrong'; }
 function fmt(n){ const u=['B','KB','MB','GB']; let i=0,x=n; while(x>=1024&&i<3){x/=1024;i++;} return x.toFixed(i?1:0)+' '+u[i]; }
+function clearResults(){ results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); }); results = []; }
 
+// ---------- engine ----------
 async function loadEngine(){
   if (engineReady) return engineReady;
   engineReady = (async () => {
@@ -119,10 +152,8 @@ async function loadEngine(){
     ffmpeg = new FFmpeg();
     ffmpeg.on('log', ({message}) => { if (collectLogs) logLines.push(message); });
     ffmpeg.on('progress', ({progress}) => {
-      if (!isFinite(progress)) return;
-      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
-      $('progBar').style.width = pct + '%';
-      stage('Rendering… ' + pct + '%');
+      if (!isFinite(progress) || !progressCb) return;
+      progressCb(Math.max(0, Math.min(1, progress)));
     });
     await ffmpeg.load({
       coreURL: new URL('vendor/ffmpeg-core.js', location.href).href,
@@ -130,7 +161,7 @@ async function loadEngine(){
     });
     const r = await fetch(ENDSLATE_URL);
     if (!r.ok) throw new Error('Could not load the endslate (' + r.status + ')');
-    endslateData = new Uint8Array(await r.arrayBuffer());
+    endslateData = await r.arrayBuffer();
   })();
   return engineReady;
 }
@@ -150,91 +181,106 @@ function probe(log){
   };
 }
 
-async function process(){
-  $('errBox').textContent = '';
-  $('progBar').style.width = '0%';
-  show('workCard');
-  $('workTitle').textContent = 'Working…';
-  try {
-    stage('Loading the video engine… (first time only)');
-    await loadEngine();
-    await ffmpeg.writeFile('endslate.webm', endslateData);
+// Render one file -> mp4 Blob. Throws on failure.
+async function renderOne(file){
+  await loadEngine();
+  // fresh copy per render: the worker detaches the buffer it receives
+  await ffmpeg.writeFile('endslate.webm', new Uint8Array(endslateData.slice(0)));
+  const ext = (file.name.match(/\.[a-z0-9]+$/i) || ['.mp4'])[0].toLowerCase();
+  const inName = 'input' + ext;
+  await ffmpeg.writeFile(inName, new Uint8Array(await file.arrayBuffer()));
 
-    stage('Reading your video…');
-    const ext = (srcFile.name.match(/\.[a-z0-9]+$/i) || ['.mp4'])[0].toLowerCase();
-    const inName = 'input' + ext;
-    await ffmpeg.writeFile(inName, new Uint8Array(await srcFile.arrayBuffer()));
-
-    collectLogs = true; logLines = [];
-    try { await ffmpeg.exec(['-hide_banner', '-i', inName]); } catch (e) {}
-    collectLogs = false;
-    const info = probe(logLines.join('\n'));
-    if (!info.duration || !info.width || !info.height) {
-      throw new Error('Could not read this video. Try a different clip (MP4 or MOV works best).');
-    }
-
-    const rd = info.duration;
-    const start = Math.max(0, rd - OVERLAP);
-    const outDur = start + END_DUR;
-    const delayMs = Math.round(start * 1000);
-    const w = info.width, h = info.height;
-    const scaleOv = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,fps=${info.fps}`;
-    const a0 = info.hasAudio
-      ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]`
-      : `anullsrc=r=48000:cl=stereo,atrim=duration=${rd.toFixed(3)},asetpts=PTS-STARTPTS[a0]`;
-    const graph =
-      `[0:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${END_DUR}[base];` +
-      `[1:v]format=rgba,${scaleOv},setpts=PTS+${start.toFixed(3)}/TB[ov];` +
-      `[base][ov]overlay=0:0:eof_action=pass:shortest=0,format=yuv420p[vout];` +
-      `${a0};` +
-      `[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[ea];` +
-      `[a0][ea]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]`;
-
-    stage('Rendering… 0%');
-    const code = await ffmpeg.exec([
-      '-hide_banner', '-y',
-      '-i', inName,
-      '-vcodec', 'libvpx-vp9', '-i', 'endslate.webm',
-      '-filter_complex', graph,
-      '-map', '[vout]', '-map', '[aout]',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
-      '-t', outDur.toFixed(3),
-      '-movflags', '+faststart',
-      'out.mp4',
-    ]);
-    if (code !== 0) throw new Error('The render failed. The clip may be too long for this device — try a shorter one.');
-
-    stage('Finishing…');
-    const data = await ffmpeg.readFile('out.mp4');
-    const blob = new Blob([data], {type: 'video/mp4'});
-    if (outUrl) URL.revokeObjectURL(outUrl);
-    outUrl = URL.createObjectURL(blob);
-    $('preview').src = outUrl;
-    $('saveBtn').href = outUrl;
-    $('saveBtn').textContent = 'Save video · ' + fmt(blob.size);
-    try { await ffmpeg.deleteFile(inName); } catch (e) {}
-    try { await ffmpeg.deleteFile('out.mp4'); } catch (e) {}
-    show('doneCard');
-  } catch (e) {
-    fail(e && e.message ? e.message : String(e));
+  collectLogs = true; logLines = [];
+  try { await ffmpeg.exec(['-hide_banner', '-i', inName]); } catch (e) {}
+  collectLogs = false;
+  const info = probe(logLines.join('\n'));
+  if (!info.duration || !info.width || !info.height) {
+    throw new Error('Could not read this video. Try a different clip (MP4 or MOV works best).');
   }
+
+  const rd = info.duration;
+  const start = Math.max(0, rd - overlap);
+  const outDur = start + END_DUR;
+  const delayMs = Math.round(start * 1000);
+  const w = info.width, h = info.height;
+  const scaleOv = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,fps=${info.fps}`;
+  const a0 = info.hasAudio
+    ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]`
+    : `anullsrc=r=48000:cl=stereo,atrim=duration=${rd.toFixed(3)},asetpts=PTS-STARTPTS[a0]`;
+  const graph =
+    `[0:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${END_DUR}[base];` +
+    `[1:v]format=rgba,${scaleOv},setpts=PTS+${start.toFixed(3)}/TB[ov];` +
+    `[base][ov]overlay=0:0:eof_action=pass:shortest=0,format=yuv420p[vout];` +
+    `${a0};` +
+    `[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[ea];` +
+    `[a0][ea]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]`;
+
+  const code = await ffmpeg.exec([
+    '-hide_banner', '-y',
+    '-i', inName,
+    '-vcodec', 'libvpx-vp9', '-i', 'endslate.webm',
+    '-filter_complex', graph,
+    '-map', '[vout]', '-map', '[aout]',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
+    '-t', outDur.toFixed(3),
+    '-movflags', '+faststart',
+    'out.mp4',
+  ]);
+  if (code !== 0) throw new Error('The render failed. The clip may be too long for this device — try a shorter one.');
+
+  const data = await ffmpeg.readFile('out.mp4');
+  const blob = new Blob([data], {type: 'video/mp4'});
+  try { await ffmpeg.deleteFile(inName); } catch (e) {}
+  try { await ffmpeg.deleteFile('out.mp4'); } catch (e) {}
+  return blob;
 }
 
-// ---------- picking: tap, folder browse, or drag & drop ----------
+// ---------- picking ----------
 const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|qt)$/i;
 const isVideo = f => (f.type && f.type.startsWith('video/')) || VIDEO_RE.test(f.name);
 
 function useFile(f){
-  srcFile = f;
+  candidates = [f];
+  selected = new Set([0]);
   $('pickErr').textContent = '';
   $('fileName').textContent = f.name;
   $('fileInfo').textContent = fmt(f.size) +
     (f.size > 400 * 1024 * 1024 ? ' · large file — may be slow on a phone' : '') +
-    ' · the endslate will be added to the last 1.2 s';
+    ' · the endslate will be added to the last part of the video';
   show('readyCard');
 }
+
+function renderList(){
+  $('foundBadge').textContent = candidates.length + ' videos found';
+  const list = $('fileList');
+  list.innerHTML = '';
+  candidates.forEach((f, i) => {
+    const row = document.createElement('label');
+    row.className = 'vrow';
+    row.innerHTML = '<input type="checkbox"' + (selected.has(i) ? ' checked' : '') + '>' +
+      '<span class="n"></span><span class="s">' + fmt(f.size) + '</span>';
+    row.querySelector('.n').textContent = f.name;
+    row.querySelector('input').addEventListener('change', e => {
+      if (e.target.checked) selected.add(i); else selected.delete(i);
+      updateSel();
+    });
+    list.appendChild(row);
+  });
+  updateSel();
+}
+function updateSel(){
+  const n = selected.size, total = candidates.length;
+  $('selAll').checked = n === total;
+  $('selAll').indeterminate = n > 0 && n < total;
+  $('selCount').textContent = n + ' of ' + total + ' selected';
+  $('goMulti').textContent = n === 1 ? 'Add endslate to 1 video' : 'Add endslate to ' + n + ' videos';
+}
+$('selAll').addEventListener('change', e => {
+  selected = e.target.checked ? new Set(candidates.map((_, i) => i)) : new Set();
+  renderList();
+});
 
 // Recursive folder read for dropped folders (Chrome/Edge/Safari 11.1+).
 function readDir(dir){
@@ -276,21 +322,11 @@ function handlePicked(files){
     $('pickErr').textContent = 'No videos found there. Drop a video file, or a folder that contains videos.';
     return;
   }
-  if (files.length === 1) return useFile(files[0]);
-  // several videos — let the user pick one
   files.sort((a, b) => a.name.localeCompare(b.name));
-  $('foundBadge').textContent = files.length + ' videos found';
-  const list = $('fileList');
-  list.innerHTML = '';
-  files.forEach(f => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'filebtn';
-    b.innerHTML = '<span class="n"></span><span class="s">' + fmt(f.size) + '</span>';
-    b.querySelector('.n').textContent = f.name;
-    b.addEventListener('click', () => useFile(f));
-    list.appendChild(b);
-  });
+  if (files.length === 1) return useFile(files[0]);
+  candidates = files;
+  selected = new Set(files.map((_, i) => i));
+  renderList();
   show('listCard');
 }
 
@@ -309,13 +345,12 @@ document.addEventListener('drop', async e => {
   $('dropZone').classList.remove('drag');
   handlePicked(await collectDropped(e.dataTransfer));
 });
-// also stop the browser from opening a file dropped outside the zone
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
 
 $('file').addEventListener('change', e => {
-  const f = e.target.files[0];
-  if (f) handlePicked([f]);
+  handlePicked(Array.from(e.target.files));
+  e.target.value = '';
 });
 $('folderBtn').addEventListener('click', () => $('folderInput').click());
 $('folderInput').addEventListener('change', e => {
@@ -323,17 +358,109 @@ $('folderInput').addEventListener('change', e => {
   e.target.value = '';
 });
 $('listBack').addEventListener('click', () => show('pickCard'));
-$('goBtn').addEventListener('click', process);
-$('changeBtn').addEventListener('click', () => { $('file').value = ''; show('pickCard'); });
-$('againBtn').addEventListener('click', () => { $('file').value = ''; srcFile = null; show('pickCard'); });
+$('changeBtn').addEventListener('click', () => show('pickCard'));
+$('againBtn').addEventListener('click', () => { clearResults(); $('preview').removeAttribute('src'); show('pickCard'); });
+
+document.querySelectorAll('.ovRange').forEach(r => r.addEventListener('input', e => {
+  overlap = +e.target.value;
+  document.querySelectorAll('.ovRange').forEach(x => { x.value = overlap; });
+  document.querySelectorAll('.ovLabel').forEach(x => { x.textContent = overlap.toFixed(1) + 's'; });
+}));
+
+// ---------- batch processing ----------
+function renderQueue(active){
+  $('queueList').innerHTML = results.map((r, i) => {
+    const st = i === active ? 'rendering' : r.status;
+    const label = st === 'rendering' ? 'rendering…' : st;
+    return '<div class="qrow"><span class="n"></span><span class="st st-' + st + '">' + label + '</span></div>';
+  }).join('');
+  Array.from($('queueList').children).forEach((row, i) => {
+    row.querySelector('.n').textContent = (i + 1) + '. ' + results[i].name;
+  });
+}
+function showDone(){
+  const ok = results.filter(r => r.status === 'done');
+  const first = ok[0];
+  if (!first) {
+    show('workCard');
+    fail('No videos could be finished. See the errors above.');
+    return;
+  }
+  $('preview').src = first.url;
+  $('saveBtn').href = first.url;
+  $('saveBtn').download = first.name.replace(/\.[^.]+$/, '') + '-endslate.mp4';
+  $('saveBtn').textContent = 'Save video · ' + fmt(first.size);
+  const more = $('moreResults');
+  more.innerHTML = '';
+  if (results.length > 1) {
+    results.forEach(r => {
+      if (r === first) return;
+      const row = document.createElement('div');
+      row.className = 'resrow';
+      if (r.status === 'done') {
+        row.innerHTML = '<span class="n"></span><a class="btn primary">Save</a>';
+        row.querySelector('.n').textContent = r.name;
+        const a = row.querySelector('a');
+        a.href = r.url;
+        a.download = r.name.replace(/\.[^.]+$/, '') + '-endslate.mp4';
+        a.textContent = 'Save · ' + fmt(r.size);
+      } else {
+        row.innerHTML = '<span class="n"></span><span class="st st-error">failed</span>';
+        row.querySelector('.n').textContent = r.name;
+        row.title = r.error || '';
+      }
+      more.appendChild(row);
+    });
+  }
+  show('doneCard');
+}
+async function runQueue(files){
+  clearResults();
+  results = files.map(f => ({name: f.name, status: 'queued'}));
+  show('workCard');
+  $('errBox').textContent = '';
+  $('workTitle').textContent = 'Working…';
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    results[i].status = 'rendering';
+    renderQueue(i);
+    progressCb = p => {
+      const pct = Math.round(p * 100);
+      $('progBar').style.width = pct + '%';
+      stage('Video ' + (i + 1) + ' of ' + files.length + ' · Rendering… ' + pct + '%');
+    };
+    stage('Video ' + (i + 1) + ' of ' + files.length + ' · Preparing…');
+    $('progBar').style.width = '0%';
+    try {
+      const blob = await renderOne(f);
+      results[i].status = 'done';
+      results[i].url = URL.createObjectURL(blob);
+      results[i].size = blob.size;
+    } catch (e) {
+      results[i].status = 'error';
+      results[i].error = e && e.message ? e.message : String(e);
+    }
+    renderQueue(-1);
+  }
+  progressCb = null;
+  $('progBar').style.width = '100%';
+  showDone();
+}
+$('goBtn').addEventListener('click', () => runQueue([candidates[0]]));
+$('goMulti').addEventListener('click', () => {
+  const files = candidates.filter((_, i) => selected.has(i));
+  if (!files.length) { alert('Select at least one video.'); return; }
+  runQueue(files);
+});
 $('shareBtn').addEventListener('click', async () => {
   try {
-    const blob = await (await fetch(outUrl)).blob();
-    const file = new File([blob], 'reel-finisher.mp4', {type: 'video/mp4'});
+    const url = $('saveBtn').href;
+    const blob = await (await fetch(url)).blob();
+    const file = new File([blob], $('saveBtn').download || 'reel-finisher.mp4', {type: 'video/mp4'});
     if (navigator.canShare && navigator.canShare({files: [file]})) {
       await navigator.share({files: [file], title: 'Reel Finisher'});
     } else if (navigator.share) {
-      await navigator.share({title: 'Reel Finisher', url: outUrl});
+      await navigator.share({title: 'Reel Finisher', url});
     } else {
       alert('Sharing is not supported here — use "Save video" instead.');
     }
