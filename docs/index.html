@@ -13,8 +13,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system
 h1{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
 .sub{color:var(--muted);margin:0 0 22px;font-size:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
-.pick{display:flex;flex-direction:column;align-items:center;gap:12px;border:2px dashed #35405a;border-radius:16px;padding:36px 18px;text-align:center;cursor:pointer;transition:border-color .15s}
+.pick{display:flex;flex-direction:column;align-items:center;gap:12px;border:2px dashed #35405a;border-radius:16px;padding:36px 18px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
 .pick:active{border-color:var(--accent)}
+.pick.drag{border-color:var(--accent);background:#12233f}
 .pick .icon{font-size:40px}
 .pick b{font-size:18px}
 .pick span{color:var(--muted);font-size:13px}
@@ -35,6 +36,10 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:22px;line-height:1.7}
 .foot a{color:var(--accent)}
 .badge{display:inline-block;background:#12233f;color:#8db3ff;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:600;margin-bottom:12px}
+.filebtn{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;background:#0f1218;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:11px 12px;font-size:14px;margin-bottom:8px;cursor:pointer}
+.filebtn:active{border-color:var(--accent)}
+.filebtn .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filebtn .s{color:var(--muted);font-size:12px;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -43,12 +48,22 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
   <p class="sub">Add the Lenskart endslate to your video in one tap. Free, no sign-up — your video is processed on your device and never uploaded anywhere.</p>
 
   <div class="card" id="pickCard">
-    <label class="pick" id="pickLabel">
+    <label class="pick" id="dropZone">
       <span class="icon">🎬</span>
       <b>Choose a video</b>
-      <span>From your camera roll or files.<br>Best for short clips and reels.</span>
+      <span>or drag &amp; drop a video / folder here.<br>Best for short clips and reels.</span>
       <input id="file" type="file" accept="video/*" style="display:none">
     </label>
+    <button class="btn ghost" id="folderBtn" type="button" style="margin-top:12px">📂 Browse a folder</button>
+    <input id="folderInput" type="file" webkitdirectory directory multiple style="display:none">
+    <div class="err" id="pickErr"></div>
+  </div>
+
+  <div class="card hidden" id="listCard">
+    <span class="badge" id="foundBadge"></span>
+    <div class="small" style="margin-bottom:10px">Pick the video you want to use:</div>
+    <div id="fileList"></div>
+    <button class="btn ghost" id="listBack">Back</button>
   </div>
 
   <div class="card hidden" id="readyCard">
@@ -92,7 +107,7 @@ const OVERLAP = 1.2;            // endslate starts this long before the end
 let ffmpeg = null, engineReady = null, endslateData = null;
 let srcFile = null, outUrl = null, logLines = [], collectLogs = false;
 
-function show(id){ ['pickCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id)); }
+function show(id){ ['pickCard','listCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id)); }
 function stage(t){ $('stage').textContent = t; }
 function fail(msg){ $('errBox').textContent = msg; $('workTitle').textContent = 'Something went wrong'; }
 function fmt(n){ const u=['B','KB','MB','GB']; let i=0,x=n; while(x>=1024&&i<3){x/=1024;i++;} return x.toFixed(i?1:0)+' '+u[i]; }
@@ -207,16 +222,107 @@ async function process(){
   }
 }
 
-$('file').addEventListener('change', e => {
-  const f = e.target.files[0];
-  if (!f) return;
+// ---------- picking: tap, folder browse, or drag & drop ----------
+const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|qt)$/i;
+const isVideo = f => (f.type && f.type.startsWith('video/')) || VIDEO_RE.test(f.name);
+
+function useFile(f){
   srcFile = f;
+  $('pickErr').textContent = '';
   $('fileName').textContent = f.name;
   $('fileInfo').textContent = fmt(f.size) +
     (f.size > 400 * 1024 * 1024 ? ' · large file — may be slow on a phone' : '') +
     ' · the endslate will be added to the last 1.2 s';
   show('readyCard');
+}
+
+// Recursive folder read for dropped folders (Chrome/Edge/Safari 11.1+).
+function readDir(dir){
+  return new Promise(resolve => {
+    const reader = dir.createReader(), out = [];
+    (function next(){
+      reader.readEntries(entries => {
+        if (!entries.length) return resolve(out);
+        out.push(...entries); next();
+      }, () => resolve(out));
+    })();
+  });
+}
+async function filesFromEntry(entry){
+  if (entry.isFile) {
+    const f = await new Promise(res => entry.file(res, () => res(null)));
+    return f && isVideo(f) ? [f] : [];
+  }
+  if (entry.isDirectory) {
+    const kids = await readDir(entry);
+    const nested = await Promise.all(kids.map(filesFromEntry));
+    return nested.flat();
+  }
+  return [];
+}
+async function collectDropped(dt){
+  const items = dt.items ? Array.from(dt.items) : [];
+  const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) {
+    const nested = await Promise.all(entries.map(filesFromEntry));
+    return nested.flat();
+  }
+  return Array.from(dt.files || []).filter(isVideo);
+}
+
+function handlePicked(files){
+  $('pickErr').textContent = '';
+  if (!files.length) {
+    $('pickErr').textContent = 'No videos found there. Drop a video file, or a folder that contains videos.';
+    return;
+  }
+  if (files.length === 1) return useFile(files[0]);
+  // several videos — let the user pick one
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  $('foundBadge').textContent = files.length + ' videos found';
+  const list = $('fileList');
+  list.innerHTML = '';
+  files.forEach(f => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'filebtn';
+    b.innerHTML = '<span class="n"></span><span class="s">' + fmt(f.size) + '</span>';
+    b.querySelector('.n').textContent = f.name;
+    b.addEventListener('click', () => useFile(f));
+    list.appendChild(b);
+  });
+  show('listCard');
+}
+
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => {
+  if (!$('pickCard').classList.contains('hidden')) {
+    e.preventDefault();
+    $('dropZone').classList.add('drag');
+  }
+}));
+document.addEventListener('dragleave', e => {
+  if (!e.relatedTarget || e.relatedTarget === document.documentElement) $('dropZone').classList.remove('drag');
 });
+document.addEventListener('drop', async e => {
+  if ($('pickCard').classList.contains('hidden')) return;
+  e.preventDefault();
+  $('dropZone').classList.remove('drag');
+  handlePicked(await collectDropped(e.dataTransfer));
+});
+// also stop the browser from opening a file dropped outside the zone
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) handlePicked([f]);
+});
+$('folderBtn').addEventListener('click', () => $('folderInput').click());
+$('folderInput').addEventListener('change', e => {
+  handlePicked(Array.from(e.target.files).filter(isVideo));
+  e.target.value = '';
+});
+$('listBack').addEventListener('click', () => show('pickCard'));
 $('goBtn').addEventListener('click', process);
 $('changeBtn').addEventListener('click', () => { $('file').value = ''; show('pickCard'); });
 $('againBtn').addEventListener('click', () => { $('file').value = ''; srcFile = null; show('pickCard'); });
