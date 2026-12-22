@@ -79,7 +79,7 @@ def safe_join(root, rel):
 
 
 def find_videos(src, extra_excludes=()):
-    exts = (".mp4", ".mov", ".m4v")
+    exts = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".3g2", ".qt")
     found = []
     if os.path.isfile(src):
         return [src]
@@ -262,9 +262,20 @@ def run_job(job):
         job["error"] = str(e)[-1200:]
 
 
+def ensure_default_endslate():
+    """Kick off a background download of the built-in endslate if missing."""
+    if os.path.isfile(DEFAULT_ENDSLATE):
+        return None
+    return start_default_download()
+
+
 def start_default_download():
     """Download the built-in endslate into Assets/ in the background."""
-    dl_id = uuid.uuid4().hex[:8]
+    with LOCK:
+        for dl_id, st in DOWNLOADS.items():
+            if st["status"] == "downloading":
+                return dl_id
+        dl_id = uuid.uuid4().hex[:8]
     state = {"status": "downloading", "done": 0, "total": 0,
              "error": None, "path": None}
     DOWNLOADS[dl_id] = state
@@ -339,19 +350,21 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:640px){.grid2{grid-template-columns:1fr}}
 .hint{font-size:12px;color:var(--muted);margin-top:7px}
+#srcCard{transition:border-color .15s,background .15s}
+#srcCard.drag{border-color:var(--accent);background:#12233f}
 code{background:#0f1218;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:12px}
 </style></head><body><div class="wrap">
 <h1>Reel Finisher</h1>
 <p class="sub">Add an alpha endslate to every video, optionally with music. Native resolution is preserved; files are matched to their source size.</p>
 
-<div class="card">
+<div class="card" id="srcCard">
   <label>Video folder or file</label>
   <div class="row">
-    <input type="text" id="src" placeholder="/Users/you/Downloads/Video edits/..."></div>
+    <input type="text" id="src" placeholder="/Users/you/Downloads/Video edits/...">
     <button class="btn" onclick="browse('src','folder')">Browse…</button>
     <label class="btn" style="margin:0">Upload folder…<input id="upFolder" type="file" webkitdirectory directory multiple style="display:none"></label>
   </div>
-  <div class="hint" id="scanHint">Use a folder path, a single video, or upload a folder from your browser.</div>
+  <div class="hint" id="scanHint">Drag &amp; drop a video or folder anywhere on this card, or use a path / upload a folder.</div>
 </div>
 
 <div class="card">
@@ -404,6 +417,7 @@ code{background:#0f1218;border:1px solid var(--line);padding:1px 6px;border-radi
 <div class="row" style="margin-bottom:18px">
   <button class="primary" id="runBtn" onclick="startJob()">Start</button>
   <button class="btn" onclick="scan()">Check folder</button>
+  <button class="btn" onclick="revealOut()">Open output folder</button>
   <button class="btn ghost" id="cancelBtn" onclick="cancelJob()" disabled>Cancel</button>
   <span class="small" id="scanOut"></span>
 </div>
@@ -437,7 +451,8 @@ async function loadDefaults(){
     if (!val('endslate')) $('endslate').value = defaults.endslate;
     $('endHint').innerHTML = 'Using the built-in <b>Lenskart endslate</b> (1080×1920, alpha) — starts <b id="ovLabel">' + val('overlap') + 's</b> before the end. Change it anytime.';
   } else {
-    $('endHint').innerHTML = 'The default Lenskart endslate is not downloaded yet — <a href="#" onclick="fetchDefault();return false" style="color:var(--accent)">download it</a> or pick your own .mov with alpha.';
+    $('endHint').innerHTML = 'Downloading the built-in Lenskart endslate… or <a href="#" onclick="fetchDefault();return false" style="color:var(--accent)">retry</a> / pick your own .mov with alpha.';
+    fetchDefault();  // auto-download on first launch
   }
 }
 function useDefault(){
@@ -482,18 +497,71 @@ async function uploadFile(file, rel){
   const r = await fetch('/api/upload?rel=' + encodeURIComponent(rel), {method:'POST', headers:{'X-Rel-Path':rel}, body:file});
   return r.json();
 }
-$('upFolder').addEventListener('change', async e => {
-  const files = Array.from(e.target.files);
-  if (!files.length) return;
+// ---------- drag & drop: videos or whole folders ----------
+const VID_RE = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|qt)$/i;
+function readDir(dir){
+  return new Promise(resolve => {
+    const reader = dir.createReader(), out = [];
+    (function next(){
+      reader.readEntries(es => {
+        if (!es.length) return resolve(out);
+        out.push(...es); next();
+      }, () => resolve(out));
+    })();
+  });
+}
+async function collectEntry(entry, prefix, out){
+  if (entry.isFile) {
+    if (!VID_RE.test(entry.name)) return;
+    const f = await new Promise(res => entry.file(res, () => res(null)));
+    if (f) out.push({file: f, rel: prefix + f.name});
+  } else if (entry.isDirectory) {
+    const kids = await readDir(entry);
+    for (const k of kids) await collectEntry(k, prefix + entry.name + '/', out);
+  }
+}
+async function uploadItems(items){
+  if (!items.length) { $('scanOut').textContent = 'No videos found in that drop.'; return; }
   let root = null;
-  for (let i=0;i<files.length;i++){
-    $('scanOut').textContent = `Uploading ${i+1}/${files.length}…`;
-    const r = await uploadFile(files[i], files[i].webkitRelativePath || files[i].name);
+  for (let i = 0; i < items.length; i++) {
+    $('scanOut').textContent = `Uploading ${i+1}/${items.length}…`;
+    const r = await uploadFile(items[i].file, items[i].rel);
     if (r.error) { alert(r.error); return; }
     root = r.root;
   }
   $('src').value = root;
   scan();
+}
+const srcCard = $('srcCard');
+['dragenter','dragover'].forEach(ev => srcCard.addEventListener(ev, e => {
+  e.preventDefault(); srcCard.classList.add('drag');
+}));
+srcCard.addEventListener('dragleave', e => {
+  if (!srcCard.contains(e.relatedTarget)) srcCard.classList.remove('drag');
+});
+srcCard.addEventListener('drop', async e => {
+  e.preventDefault();
+  srcCard.classList.remove('drag');
+  const items = [];
+  const entries = Array.from(e.dataTransfer.items || [])
+    .map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) {
+    for (const ent of entries) await collectEntry(ent, '', items);
+  } else {
+    for (const f of Array.from(e.dataTransfer.files || [])) {
+      if (VID_RE.test(f.name)) items.push({file: f, rel: f.name});
+    }
+  }
+  uploadItems(items);
+});
+// stop the browser from opening files dropped outside the card
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+$('upFolder').addEventListener('change', async e => {
+  const files = Array.from(e.target.files);
+  if (!files.length) return;
+  await uploadItems(files.map(f => ({file: f, rel: f.webkitRelativePath || f.name})));
+  e.target.value = '';
 });
 $('upEnd').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -547,6 +615,10 @@ async function refresh(){
 async function cancelJob(){
   if (!job) return;
   await api('/api/cancel', {id: job});
+}
+async function revealOut(){
+  const r = await api('/api/reveal', {dir: val('out'), src: val('src')});
+  if (r.error) alert(r.error);
 }
 </script></body></html>"""
 
@@ -673,6 +745,18 @@ class Handler(BaseHTTPRequestHandler):
             JOBS[job_id] = job
             threading.Thread(target=run_job, args=(job,), daemon=True).start()
             return self._json({"id": job_id, "out": out})
+        if parsed.path == "/api/reveal":
+            d = (body.get("dir") or "").strip()
+            if not d:
+                src = (body.get("src") or "").strip()
+                if not src:
+                    return self._json({"error": "No output folder yet — run a job first."})
+                d = (os.path.splitext(src)[0] if os.path.isfile(src)
+                     else src.rstrip("/")) + "-endslate"
+            if not os.path.isdir(d):
+                return self._json({"error": "Output folder does not exist yet: " + d})
+            subprocess.Popen(["open", d])
+            return self._json({"ok": True, "dir": d})
         if parsed.path == "/api/cancel":
             job = JOBS.get(body.get("id"))
             if job:
@@ -687,6 +771,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     os.makedirs(TMP_DIR, exist_ok=True)
+    ensure_default_endslate()
     if not shutil.which("ffmpeg"):
         print("ffmpeg not found on PATH. Install it first (brew install ffmpeg).")
         sys.exit(1)

@@ -36,8 +36,9 @@ alpha) and a self-hosted ffmpeg.wasm engine (`docs/vendor/`).
 
 ## Use it
 
-1. **Video folder or file** — paste a path, or use Browse / Upload folder.
-   Uploaded folders are copied into `uploads/` next to the app.
+1. **Video folder or file** — paste a path, drag & drop a video or whole
+   folder onto the card, or use Browse / Upload folder. Uploaded folders are
+   copied into `uploads/` next to the app.
 2. **Endslate** — the built-in **Lenskart endslate** (`Assets/lenskart - end slate.mov`)
    is selected automatically, so you can skip this step. If the file is
    missing, click **Use default** to download it from the public release.
@@ -61,9 +62,11 @@ alpha) and a self-hosted ffmpeg.wasm engine (`docs/vendor/`).
 - The app never writes into your source folder; outputs go to the
   output folder you choose. Existing files there are skipped.
 - **Default endslate:** `Assets/lenskart - end slate.mov` (1080×1920, alpha,
-  ~4 s). If it is missing, the app downloads it from the public GitHub
-  release (`REEL_FINISHER_ENDSLATE_URL` overrides the URL). The `auto/`
-  scripts use the same file.
+  ~4 s). On first launch the app downloads it automatically from the public
+  GitHub release (`REEL_FINISHER_ENDSLATE_URL` overrides the URL). The
+  `auto/` scripts use the same file.
+- Video formats: MP4, MOV, M4V, WebM, MKV, AVI, 3GP, 3G2, QT.
+- **Open output folder** opens the destination in Finder (macOS).
 
 ## Files
 
