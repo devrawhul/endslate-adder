@@ -1,0 +1,17 @@
+# Runtime data
+uploads/
+tmp/
+auto/cache/
+auto/logs/
+
+# The built-in endslate is ~237 MB — too large for git.
+# It lives on the GitHub release and the app downloads it on demand.
+Assets/*.mov
+Assets/*.mp4
+
+# Unrelated / local-only
+end-of-season-sale/
+Reel-Finisher.zip
+.DS_Store
+__pycache__/
+*.pyc

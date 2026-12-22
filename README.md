@@ -1,0 +1,58 @@
+# Reel Finisher
+
+A tiny local app that adds an alpha endslate to every video in a folder
+(or a single video), optionally with background music.
+
+It keeps each video's native resolution and aspect ratio, places the
+endslate 1.2 s before the end (adjustable), and by default encodes at
+exactly the source's bitrate so output file sizes stay within a few
+percent of the originals.
+
+## Run it
+
+Double-click **run.command**, or:
+
+```bash
+python3 reel_finisher.py
+```
+
+It opens http://127.0.0.1:7717 in your browser. Press Ctrl+C in the
+terminal to stop it.
+
+Requires Python 3 and ffmpeg/ffprobe on your PATH.
+
+## Use it
+
+1. **Video folder or file** — paste a path, or use Browse / Upload folder.
+   Uploaded folders are copied into `uploads/` next to the app.
+2. **Endslate** — the built-in **Lenskart endslate** (`Assets/lenskart - end slate.mov`)
+   is selected automatically, so you can skip this step. If the file is
+   missing, click **Use default** to download it from the public release.
+   You can still pick any other `.mov` with alpha (not the green-screen MP4).
+3. **Background music** (optional) — tick the box and pick a folder with
+   one audio file per video. Tracks are assigned in filename order;
+   short tracks loop to the end, and the video stops exactly at the
+   output length.
+4. **Output folder** (optional) — defaults to `<source>-endslate`.
+5. Click **Start**. Progress and per-file source → output sizes appear
+   below. You can cancel at any point.
+
+## Notes
+
+- Endslate overlap defaults to 1.2 s. The endslate starts at
+  `video duration − overlap` and holds the final card to the end.
+- Encode modes:
+  - **Match source file size** (default, recommended) — two-pass.
+  - **Visually lossless** (larger) — CRF 14.
+  - **Mathematically lossless** (much larger) — H.264 qp 0 + FLAC.
+- The app never writes into your source folder; outputs go to the
+  output folder you choose. Existing files there are skipped.
+- **Default endslate:** `Assets/lenskart - end slate.mov` (1080×1920, alpha,
+  ~4 s). If it is missing, the app downloads it from the public GitHub
+  release (`REEL_FINISHER_ENDSLATE_URL` overrides the URL). The `auto/`
+  scripts use the same file.
+
+## Files
+
+- `reel_finisher.py` — the app (Python standard library only).
+- `run.command` — double-click launcher for macOS.
