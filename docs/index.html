@@ -117,6 +117,7 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
       <a class="btn primary" id="saveBtn" download="reel-finisher.mp4">Save video</a>
       <button class="btn" id="shareBtn">Share</button>
     </div>
+    <a class="btn hidden" id="saveAllBtn" download="reel-finisher.zip">⬇ Save all (.zip)</a>
     <div id="moreResults"></div>
     <button class="btn ghost" id="againBtn">Make another</button>
   </div>
@@ -142,7 +143,62 @@ function show(id){ ['pickCard','listCard','readyCard','workCard','doneCard'].for
 function stage(t){ $('stage').textContent = t; }
 function fail(msg){ $('errBox').textContent = msg; $('workTitle').textContent = 'Something went wrong'; }
 function fmt(n){ const u=['B','KB','MB','GB']; let i=0,x=n; while(x>=1024&&i<3){x/=1024;i++;} return x.toFixed(i?1:0)+' '+u[i]; }
-function clearResults(){ results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); }); results = []; }
+function clearResults(){
+  results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
+  results = [];
+  const all = $('saveAllBtn');
+  if (all) { all.classList.add('hidden'); all.removeAttribute('href'); all.textContent = '⬇ Save all (.zip)'; }
+}
+
+// ---------- tiny ZIP writer (store; videos are already compressed) ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf){
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipStore(entries){
+  const enc = new TextEncoder(), chunks = [], central = [];
+  const u16 = n => [n & 255, (n >>> 8) & 255];
+  const u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name), data = e.data, crc = crc32(data);
+    const local = new Uint8Array([
+      ...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(crc), ...u32(data.length), ...u32(data.length),
+      ...u16(name.length), ...u16(0),
+    ]);
+    chunks.push(local, name, data);
+    central.push({name, crc, size: data.length, offset});
+    offset += local.length + name.length + data.length;
+  }
+  const start = offset;
+  for (const c of central) {
+    const rec = new Uint8Array([
+      ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0),
+      ...u16(0), ...u16(0), ...u32(c.crc), ...u32(c.size), ...u32(c.size),
+      ...u16(c.name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(0), ...u32(c.offset),
+    ]);
+    chunks.push(rec, c.name);
+    offset += rec.length + c.name.length;
+  }
+  chunks.push(new Uint8Array([
+    ...u32(0x06054b50), ...u16(0), ...u16(0),
+    ...u16(central.length), ...u16(central.length),
+    ...u32(offset - start), ...u32(start), ...u16(0),
+  ]));
+  return new Blob(chunks, {type: 'application/zip'});
+}
 
 // ---------- engine ----------
 async function loadEngine(){
@@ -390,6 +446,7 @@ function showDone(){
   $('saveBtn').href = first.url;
   $('saveBtn').download = first.name.replace(/\.[^.]+$/, '') + '-endslate.mp4';
   $('saveBtn').textContent = 'Save video · ' + fmt(first.size);
+  $('saveAllBtn').classList.toggle('hidden', ok.length < 2);
   const more = $('moreResults');
   more.innerHTML = '';
   if (results.length > 1) {
@@ -451,6 +508,36 @@ $('goMulti').addEventListener('click', () => {
   const files = candidates.filter((_, i) => selected.has(i));
   if (!files.length) { alert('Select at least one video.'); return; }
   runQueue(files);
+});
+$('saveAllBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  if (btn.getAttribute('href')) return;  // already built — let the download run
+  e.preventDefault();
+  if (btn.dataset.busy) return;
+  btn.dataset.busy = '1';
+  btn.textContent = 'Zipping…';
+  try {
+    const entries = [], used = new Set();
+    for (const r of results) {
+      if (r.status !== 'done') continue;
+      const base = r.name.replace(/\.[^.]+$/, '') + '-endslate.mp4';
+      let name = base, i = 2;
+      while (used.has(name)) name = base.replace(/\.mp4$/, '-' + i++ + '.mp4');
+      used.add(name);
+      const blob = await (await fetch(r.url)).blob();
+      const data = new Uint8Array(await blob.arrayBuffer());
+      entries.push({name, data});
+    }
+    const blob = zipStore(entries);
+    btn.href = URL.createObjectURL(blob);
+    btn.textContent = '⬇ Save all as .zip (' + entries.length + ' videos · ' + fmt(blob.size) + ')';
+    btn.dataset.busy = '';
+    btn.click();  // href is set now, so this starts the download
+  } catch (err) {
+    btn.dataset.busy = '';
+    btn.textContent = '⬇ Save all (.zip)';
+    alert('Could not create the zip: ' + (err && err.message ? err.message : err));
+  }
 });
 $('shareBtn').addEventListener('click', async () => {
   try {

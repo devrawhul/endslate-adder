@@ -33,8 +33,8 @@ long videos are faster in the desktop app.
 
 Features: drag & drop files or folders, multi-video selection with
 **Select all**, batch processing with per-video status, a Save button for
-every finished clip, and an adjustable endslate start (0–3 s before the
-end).
+every finished clip, **Save all as .zip** to download every finished video
+in one file, and an adjustable endslate start (0–3 s before the end).
 
 The web app uses a web-optimized endslate (`docs/endslate.webm`, VP9 with
 alpha) and a self-hosted ffmpeg.wasm engine (`docs/vendor/`).
