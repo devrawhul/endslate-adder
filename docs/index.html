@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reel Finisher — add the Lenskart endslate</title>
+<meta name="description" content="Add the Lenskart endslate to your video in one tap. Free, no sign-up, your video never leaves your device.">
+<style>
+:root{--bg:#0e1014;--panel:#171a21;--line:#262b36;--text:#e8eaef;--muted:#9aa3b2;--accent:#5b8cff;--ok:#34d399;--err:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:560px;margin:0 auto;padding:28px 18px 64px}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 22px;font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+.pick{display:flex;flex-direction:column;align-items:center;gap:12px;border:2px dashed #35405a;border-radius:16px;padding:36px 18px;text-align:center;cursor:pointer;transition:border-color .15s}
+.pick:active{border-color:var(--accent)}
+.pick .icon{font-size:40px}
+.pick b{font-size:18px}
+.pick span{color:var(--muted);font-size:13px}
+.btn{display:block;width:100%;background:#222836;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:15px;font-size:16px;font-weight:600;cursor:pointer;text-align:center;text-decoration:none;margin-top:10px}
+.btn:active{border-color:#3a4356}
+.primary{background:var(--accent);border-color:var(--accent);color:#08101f}
+.primary:disabled{opacity:.45}
+.ghost{background:transparent}
+.hidden{display:none!important}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.small{font-size:12px;color:var(--muted)}
+.file{font-size:14px;word-break:break-all}
+.bar{height:10px;background:#0f1218;border-radius:99px;overflow:hidden;border:1px solid var(--line);margin-top:14px}
+.bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.stage{font-size:14px;margin-top:12px;min-height:20px}
+video{width:100%;border-radius:12px;background:#000;margin-top:6px}
+.ok{color:var(--ok)}.err{color:var(--err);white-space:pre-wrap;font-size:13px;margin-top:10px}
+.foot{color:var(--muted);font-size:12px;text-align:center;margin-top:22px;line-height:1.7}
+.foot a{color:var(--accent)}
+.badge{display:inline-block;background:#12233f;color:#8db3ff;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:600;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Reel Finisher</h1>
+  <p class="sub">Add the Lenskart endslate to your video in one tap. Free, no sign-up — your video is processed on your device and never uploaded anywhere.</p>
+
+  <div class="card" id="pickCard">
+    <label class="pick" id="pickLabel">
+      <span class="icon">🎬</span>
+      <b>Choose a video</b>
+      <span>From your camera roll or files.<br>Best for short clips and reels.</span>
+      <input id="file" type="file" accept="video/*" style="display:none">
+    </label>
+  </div>
+
+  <div class="card hidden" id="readyCard">
+    <span class="badge">Endslate ready ✓</span>
+    <div class="file" id="fileName"></div>
+    <div class="small" id="fileInfo" style="margin-top:4px"></div>
+    <button class="btn primary" id="goBtn" style="margin-top:16px">Add endslate</button>
+    <button class="btn ghost" id="changeBtn">Choose a different video</button>
+  </div>
+
+  <div class="card hidden" id="workCard">
+    <b id="workTitle">Working…</b>
+    <div class="bar"><i id="progBar"></i></div>
+    <div class="stage" id="stage">Starting…</div>
+    <div class="err" id="errBox"></div>
+  </div>
+
+  <div class="card hidden" id="doneCard">
+    <span class="badge" style="background:#10362b;color:var(--ok)">Done ✓</span>
+    <video id="preview" controls playsinline></video>
+    <div class="row">
+      <a class="btn primary" id="saveBtn" download="reel-finisher.mp4">Save video</a>
+      <button class="btn" id="shareBtn">Share</button>
+    </div>
+    <button class="btn ghost" id="againBtn">Make another</button>
+  </div>
+
+  <p class="foot">
+    The endslate is added 1.2 s before the end and holds the final card.<br>
+    Long videos may be slow on phones — a desktop is faster.<br>
+    <a href="https://github.com/devrawhul/endslate-adder">Desktop app &amp; source</a>
+  </p>
+</div>
+
+<script src="vendor/ffmpeg.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const ENDSLATE_URL = 'endslate.webm';
+const END_DUR = 4.046;          // endslate video-stream duration (s)
+const OVERLAP = 1.2;            // endslate starts this long before the end
+let ffmpeg = null, engineReady = null, endslateData = null;
+let srcFile = null, outUrl = null, logLines = [], collectLogs = false;
+
+function show(id){ ['pickCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id)); }
+function stage(t){ $('stage').textContent = t; }
+function fail(msg){ $('errBox').textContent = msg; $('workTitle').textContent = 'Something went wrong'; }
+function fmt(n){ const u=['B','KB','MB','GB']; let i=0,x=n; while(x>=1024&&i<3){x/=1024;i++;} return x.toFixed(i?1:0)+' '+u[i]; }
+
+async function loadEngine(){
+  if (engineReady) return engineReady;
+  engineReady = (async () => {
+    const { FFmpeg } = FFmpegWASM;
+    ffmpeg = new FFmpeg();
+    ffmpeg.on('log', ({message}) => { if (collectLogs) logLines.push(message); });
+    ffmpeg.on('progress', ({progress}) => {
+      if (!isFinite(progress)) return;
+      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+      $('progBar').style.width = pct + '%';
+      stage('Rendering… ' + pct + '%');
+    });
+    await ffmpeg.load({
+      coreURL: new URL('vendor/ffmpeg-core.js', location.href).href,
+      wasmURL: new URL('vendor/ffmpeg-core.wasm', location.href).href,
+    });
+    const r = await fetch(ENDSLATE_URL);
+    if (!r.ok) throw new Error('Could not load the endslate (' + r.status + ')');
+    endslateData = new Uint8Array(await r.arrayBuffer());
+  })();
+  return engineReady;
+}
+
+function probe(log){
+  const dur = log.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  const duration = dur ? (+dur[1]) * 3600 + (+dur[2]) * 60 + (+dur[3]) : 0;
+  const vline = (log.match(/Stream #\d+:\d+[^\n]*Video:[^\n]*/) || [''])[0];
+  const dim = vline.match(/(\d{2,5})x(\d{2,5})/);
+  const fpsm = vline.match(/([\d.]+)\s*fps/);
+  return {
+    duration,
+    width: dim ? +dim[1] : 0,
+    height: dim ? +dim[2] : 0,
+    fps: fpsm ? fpsm[1] : '30',
+    hasAudio: /Stream #\d+:\d+[^\n]*Audio:/.test(log),
+  };
+}
+
+async function process(){
+  $('errBox').textContent = '';
+  $('progBar').style.width = '0%';
+  show('workCard');
+  $('workTitle').textContent = 'Working…';
+  try {
+    stage('Loading the video engine… (first time only)');
+    await loadEngine();
+    await ffmpeg.writeFile('endslate.webm', endslateData);
+
+    stage('Reading your video…');
+    const ext = (srcFile.name.match(/\.[a-z0-9]+$/i) || ['.mp4'])[0].toLowerCase();
+    const inName = 'input' + ext;
+    await ffmpeg.writeFile(inName, new Uint8Array(await srcFile.arrayBuffer()));
+
+    collectLogs = true; logLines = [];
+    try { await ffmpeg.exec(['-hide_banner', '-i', inName]); } catch (e) {}
+    collectLogs = false;
+    const info = probe(logLines.join('\n'));
+    if (!info.duration || !info.width || !info.height) {
+      throw new Error('Could not read this video. Try a different clip (MP4 or MOV works best).');
+    }
+
+    const rd = info.duration;
+    const start = Math.max(0, rd - OVERLAP);
+    const outDur = start + END_DUR;
+    const delayMs = Math.round(start * 1000);
+    const w = info.width, h = info.height;
+    const scaleOv = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,fps=${info.fps}`;
+    const a0 = info.hasAudio
+      ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]`
+      : `anullsrc=r=48000:cl=stereo,atrim=duration=${rd.toFixed(3)},asetpts=PTS-STARTPTS[a0]`;
+    const graph =
+      `[0:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${END_DUR}[base];` +
+      `[1:v]format=rgba,${scaleOv},setpts=PTS+${start.toFixed(3)}/TB[ov];` +
+      `[base][ov]overlay=0:0:eof_action=pass:shortest=0,format=yuv420p[vout];` +
+      `${a0};` +
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[ea];` +
+      `[a0][ea]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]`;
+
+    stage('Rendering… 0%');
+    const code = await ffmpeg.exec([
+      '-hide_banner', '-y',
+      '-i', inName,
+      '-vcodec', 'libvpx-vp9', '-i', 'endslate.webm',
+      '-filter_complex', graph,
+      '-map', '[vout]', '-map', '[aout]',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
+      '-t', outDur.toFixed(3),
+      '-movflags', '+faststart',
+      'out.mp4',
+    ]);
+    if (code !== 0) throw new Error('The render failed. The clip may be too long for this device — try a shorter one.');
+
+    stage('Finishing…');
+    const data = await ffmpeg.readFile('out.mp4');
+    const blob = new Blob([data], {type: 'video/mp4'});
+    if (outUrl) URL.revokeObjectURL(outUrl);
+    outUrl = URL.createObjectURL(blob);
+    $('preview').src = outUrl;
+    $('saveBtn').href = outUrl;
+    $('saveBtn').textContent = 'Save video · ' + fmt(blob.size);
+    try { await ffmpeg.deleteFile(inName); } catch (e) {}
+    try { await ffmpeg.deleteFile('out.mp4'); } catch (e) {}
+    show('doneCard');
+  } catch (e) {
+    fail(e && e.message ? e.message : String(e));
+  }
+}
+
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  srcFile = f;
+  $('fileName').textContent = f.name;
+  $('fileInfo').textContent = fmt(f.size) +
+    (f.size > 400 * 1024 * 1024 ? ' · large file — may be slow on a phone' : '') +
+    ' · the endslate will be added to the last 1.2 s';
+  show('readyCard');
+});
+$('goBtn').addEventListener('click', process);
+$('changeBtn').addEventListener('click', () => { $('file').value = ''; show('pickCard'); });
+$('againBtn').addEventListener('click', () => { $('file').value = ''; srcFile = null; show('pickCard'); });
+$('shareBtn').addEventListener('click', async () => {
+  try {
+    const blob = await (await fetch(outUrl)).blob();
+    const file = new File([blob], 'reel-finisher.mp4', {type: 'video/mp4'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) {
+      await navigator.share({files: [file], title: 'Reel Finisher'});
+    } else if (navigator.share) {
+      await navigator.share({title: 'Reel Finisher', url: outUrl});
+    } else {
+      alert('Sharing is not supported here — use "Save video" instead.');
+    }
+  } catch (e) { /* user cancelled */ }
+});
+</script>
+</body>
+</html>

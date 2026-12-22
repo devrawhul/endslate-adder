@@ -21,6 +21,19 @@ terminal to stop it.
 
 Requires Python 3 and ffmpeg/ffprobe on your PATH.
 
+## Web app (no install, phone-friendly)
+
+A mobile-friendly web version lives in `docs/` and is hosted on GitHub Pages:
+**https://devrawhul.github.io/endslate-adder/**
+
+Open it on any phone or computer, pick a video, and tap **Add endslate**.
+The video is processed entirely on the device with ffmpeg.wasm — nothing is
+uploaded to a server. It's best for short clips; long videos are faster in
+the desktop app.
+
+The web app uses a web-optimized endslate (`docs/endslate.webm`, VP9 with
+alpha) and a self-hosted ffmpeg.wasm engine (`docs/vendor/`).
+
 ## Use it
 
 1. **Video folder or file** — paste a path, or use Browse / Upload folder.
