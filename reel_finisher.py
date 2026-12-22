@@ -31,7 +31,7 @@ DEFAULT_ENDSLATE_NAME = "lenskart - end slate.mov"
 DEFAULT_ENDSLATE = os.path.join(APP_DIR, "Assets", DEFAULT_ENDSLATE_NAME)
 DEFAULT_ENDSLATE_URL = os.environ.get(
     "REEL_FINISHER_ENDSLATE_URL",
-    "https://github.com/devrawhul/reel-finisher/releases/download/"
+    "https://github.com/devrawhul/endslate-adder/releases/download/"
     "v1.0/lenskart-end-slate.mov")
 
 JOBS = {}
