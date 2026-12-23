@@ -75,6 +75,20 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
     <div class="err" id="pickErr"></div>
   </div>
 
+  <div class="card" id="endslateCard">
+    <div class="selbar" style="margin-bottom:0">
+      <label>Endslate</label>
+      <span class="small" id="endslateName">Lenskart · default</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="customEndslateBtn" type="button" style="margin-top:0">✨ Use custom…</button>
+      <button class="btn ghost hidden" id="defaultEndslateBtn" type="button" style="margin-top:0">Use Lenskart default</button>
+    </div>
+    <div class="small" style="margin-top:8px">WebM or MOV with transparency works best. Your endslate stays on this device.</div>
+    <div class="err" id="endslateErr"></div>
+    <input id="endslateFile" type="file" accept="video/*,.webm,.mov,.mp4,.m4v" style="display:none">
+  </div>
+
   <div class="card hidden" id="listCard">
     <span class="badge" id="foundBadge"></span>
     <div class="selbar">
@@ -133,13 +147,17 @@ video{width:100%;border-radius:12px;background:#000;margin-top:6px}
 <script>
 const $ = id => document.getElementById(id);
 const ENDSLATE_URL = 'endslate.webm';
-const END_DUR = 4.046;          // endslate video-stream duration (s)
+const DEFAULT_END_DUR = 4.046;  // built-in endslate video-stream duration (s)
 let overlap = 1.2;              // endslate starts this long before the end
-let ffmpeg = null, engineReady = null, endslateData = null;
+let ffmpeg = null, engineReady = null, defaultEndslateData = null;
+let customEndslate = null;      // {name, ext, data, dur, hasAudio} — set from the picker
 let candidates = [], selected = new Set(), results = [];
 let progressCb = null, logLines = [], collectLogs = false;
 
-function show(id){ ['pickCard','listCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id)); }
+function show(id){
+  ['pickCard','listCard','readyCard','workCard','doneCard'].forEach(c => $(c).classList.toggle('hidden', c !== id));
+  $('endslateCard').classList.toggle('hidden', !(id === 'pickCard' || id === 'listCard' || id === 'readyCard'));
+}
 function stage(t){ $('stage').textContent = t; }
 function fail(msg){ $('errBox').textContent = msg; $('workTitle').textContent = 'Something went wrong'; }
 function fmt(n){ const u=['B','KB','MB','GB']; let i=0,x=n; while(x>=1024&&i<3){x/=1024;i++;} return x.toFixed(i?1:0)+' '+u[i]; }
@@ -215,11 +233,17 @@ async function loadEngine(){
       coreURL: new URL('vendor/ffmpeg-core.js', location.href).href,
       wasmURL: new URL('vendor/ffmpeg-core.wasm', location.href).href,
     });
-    const r = await fetch(ENDSLATE_URL);
-    if (!r.ok) throw new Error('Could not load the endslate (' + r.status + ')');
-    endslateData = await r.arrayBuffer();
   })();
   return engineReady;
+}
+
+async function getDefaultEndslate(){
+  if (!defaultEndslateData) {
+    const r = await fetch(ENDSLATE_URL);
+    if (!r.ok) throw new Error('Could not load the endslate (' + r.status + ')');
+    defaultEndslateData = await r.arrayBuffer();
+  }
+  return defaultEndslateData;
 }
 
 function probe(log){
@@ -237,11 +261,56 @@ function probe(log){
   };
 }
 
+// Last time=HH:MM:SS.xx ffmpeg printed while decoding — the video stream length.
+function decodedDuration(lines){
+  let dur = 0;
+  const re = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/g;
+  for (const line of lines) {
+    let m;
+    while ((m = re.exec(line))) dur = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+  }
+  return dur;
+}
+
+// The endslate for this render: the built-in one, or the user's custom file.
+// A custom file is decoded once to learn its video-stream duration and whether
+// it has audio; both are cached on the customEndslate object.
+async function prepareEndslate(){
+  if (!customEndslate) {
+    return {fileName: 'endslate.webm', data: await getDefaultEndslate(), dur: DEFAULT_END_DUR, webm: true, hasAudio: true};
+  }
+  if (!customEndslate.dur) {
+    stage('Reading your endslate…');
+    const tmp = 'custom_endslate' + customEndslate.ext;
+    await ffmpeg.writeFile(tmp, new Uint8Array(customEndslate.data.slice(0)));
+    const args = ['-hide_banner'];
+    if (customEndslate.ext === '.webm') args.push('-vcodec', 'libvpx-vp9');
+    args.push('-i', tmp, '-map', '0:v:0', '-f', 'null', '-');
+    collectLogs = true; logLines = [];
+    try { await ffmpeg.exec(args); } catch (e) {}
+    collectLogs = false;
+    customEndslate.dur = decodedDuration(logLines);
+    customEndslate.hasAudio = /Stream #\d+:\d+[^\n]*Audio:/.test(logLines.join('\n'));
+    try { await ffmpeg.deleteFile(tmp); } catch (e) {}
+    if (!customEndslate.dur) {
+      throw new Error('Could not read your endslate. A WebM or MOV with transparency works best.');
+    }
+  }
+  return {
+    fileName: 'custom_endslate' + customEndslate.ext,
+    data: customEndslate.data,
+    dur: customEndslate.dur,
+    webm: customEndslate.ext === '.webm',
+    hasAudio: customEndslate.hasAudio,
+  };
+}
+
 // Render one file -> mp4 Blob. Throws on failure.
 async function renderOne(file){
   await loadEngine();
+  const es = await prepareEndslate();
   // fresh copy per render: the worker detaches the buffer it receives
-  await ffmpeg.writeFile('endslate.webm', new Uint8Array(endslateData.slice(0)));
+  await ffmpeg.writeFile(es.fileName, new Uint8Array(es.data.slice(0)));
   const ext = (file.name.match(/\.[a-z0-9]+$/i) || ['.mp4'])[0].toLowerCase();
   const inName = 'input' + ext;
   await ffmpeg.writeFile(inName, new Uint8Array(await file.arrayBuffer()));
@@ -256,27 +325,31 @@ async function renderOne(file){
 
   const rd = info.duration;
   const start = Math.max(0, rd - overlap);
-  const outDur = start + END_DUR;
+  const outDur = start + es.dur;
   const delayMs = Math.round(start * 1000);
   const w = info.width, h = info.height;
   const scaleOv = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,fps=${info.fps}`;
   const a0 = info.hasAudio
     ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]`
     : `anullsrc=r=48000:cl=stereo,atrim=duration=${rd.toFixed(3)},asetpts=PTS-STARTPTS[a0]`;
+  // A custom endslate may have no audio — then the video's own audio is the output.
+  const esAudio = es.hasAudio
+    ? `;[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[ea];` +
+      `[a0][ea]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]`
+    : '';
   const graph =
-    `[0:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${END_DUR}[base];` +
+    `[0:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${es.dur}[base];` +
     `[1:v]format=rgba,${scaleOv},setpts=PTS+${start.toFixed(3)}/TB[ov];` +
     `[base][ov]overlay=0:0:eof_action=pass:shortest=0,format=yuv420p[vout];` +
-    `${a0};` +
-    `[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[ea];` +
-    `[a0][ea]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]`;
+    `${a0}${esAudio}`;
 
   const code = await ffmpeg.exec([
     '-hide_banner', '-y',
     '-i', inName,
-    '-vcodec', 'libvpx-vp9', '-i', 'endslate.webm',
+    ...(es.webm ? ['-vcodec', 'libvpx-vp9'] : []),
+    '-i', es.fileName,
     '-filter_complex', graph,
-    '-map', '[vout]', '-map', '[aout]',
+    '-map', '[vout]', '-map', es.hasAudio ? '[aout]' : '[a0]',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
     '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
@@ -412,6 +485,29 @@ $('folderBtn').addEventListener('click', () => $('folderInput').click());
 $('folderInput').addEventListener('change', e => {
   handlePicked(Array.from(e.target.files).filter(isVideo));
   e.target.value = '';
+});
+$('customEndslateBtn').addEventListener('click', () => $('endslateFile').click());
+$('endslateFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  $('endslateErr').textContent = '';
+  try {
+    const ext = (f.name.match(/\.[a-z0-9]+$/i) || ['.webm'])[0].toLowerCase();
+    customEndslate = {name: f.name, ext, data: await f.arrayBuffer(), dur: 0, hasAudio: false};
+    $('endslateName').textContent = f.name + ' · custom';
+    $('customEndslateBtn').textContent = '✨ Change custom…';
+    $('defaultEndslateBtn').classList.remove('hidden');
+  } catch (err) {
+    $('endslateErr').textContent = 'Could not read that file. Try another one.';
+  }
+});
+$('defaultEndslateBtn').addEventListener('click', () => {
+  customEndslate = null;
+  $('endslateErr').textContent = '';
+  $('endslateName').textContent = 'Lenskart · default';
+  $('customEndslateBtn').textContent = '✨ Use custom…';
+  $('defaultEndslateBtn').classList.add('hidden');
 });
 $('listBack').addEventListener('click', () => show('pickCard'));
 $('changeBtn').addEventListener('click', () => show('pickCard'));
